@@ -2,7 +2,8 @@
     import type { RevId } from "./messages/RevId";
     import type { RevResult } from "./messages/RevResult";
     import type { RepoConfig } from "./messages/RepoConfig";
-    import { type Query, query, trigger, onEvent } from "./ipc.js";
+    import type { RepoStatus } from "./messages/RepoStatus";
+    import { type Query, query, trigger, onEvent, isTauri } from "./ipc.js";
     import {
         currentMutation,
         currentContext,
@@ -67,6 +68,41 @@
             loadTimeout = setTimeout(() => {
                 repoConfigEvent.set({ type: "TimeoutError" });
             }, 10_000);
+        }
+
+        if (!isTauri()) {
+            // signal shutdown on unload, cancel if it was a reload
+            const handleUnload = () => {
+                navigator.sendBeacon("/api/shutdown-intent");
+            };
+            fetch("/api/cancel-shutdown", { method: "POST" }).catch(() => {});
+            window.addEventListener("beforeunload", handleUnload);
+
+            // ping the backend so that it can clean up if we fail to signal
+            const heartbeatInterval = setInterval(() => {
+                fetch("/api/heartbeat", { method: "POST" }).catch(() => {
+                    // surface errors on next query
+                });
+            }, 60_000);
+
+            // snapshot when focusing the browser or returning to the tab
+            const handleSnapshot = async () => {
+                if (document.visibilityState === "visible" && $repoConfigEvent.type === "Workspace") {
+                    const result = await query<RepoStatus>("query_snapshot", null);
+                    if (result.type === "data") {
+                        repoStatusEvent.set(result.value);
+                    }
+                }
+            };
+            document.addEventListener("visibilitychange", handleSnapshot);
+            window.addEventListener("focus", handleSnapshot);
+
+            return () => {
+                clearInterval(heartbeatInterval);
+                document.removeEventListener("visibilitychange", handleSnapshot);
+                window.removeEventListener("focus", handleSnapshot);
+                window.removeEventListener("beforeunload", handleUnload);
+            };
         }
     });
 
