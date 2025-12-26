@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Result;
 use jj_lib::{git::RemoteCallbacks, repo::MutableRepo};
-use tauri::{Emitter, Manager, Window};
+use tauri::{Emitter, EventTarget, Manager, Window};
 
 use crate::{
     gui::AppState,
@@ -71,7 +71,8 @@ impl FrontendCallbacks {
         self.0.state::<AppState>().set_input(self.0.label(), tx);
 
         // send the request
-        match self.0.emit(
+        match self.0.emit_to(
+            EventTarget::labeled(self.0.label()),
             "gg://input",
             InputRequest {
                 title: String::from("Git Login"),
